@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.30)
 
 project(pin
     VERSION 0.1.0
@@ -10,7 +10,9 @@ add_library(pin::pin ALIAS pin)
 
 target_include_directories(pin INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-target_compile_features(pin INTERFACE cxx_std_23)
+target_compile_features(pin INTERFACE cxx_std_26)
+target_compile_options(pin INTERFACE
+    $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-freflection>)
 
 if(PIN_SANITIZE)
     add_compile_options(-fsanitize=${PIN_SANITIZE} -fno-omit-frame-pointer -g)
