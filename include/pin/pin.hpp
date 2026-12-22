@@ -1,5 +1,6 @@
 #pragma once
 
+#include "application.hpp"
 #include "errors.hpp"
 #include "host.hpp"
 #include "module.hpp"

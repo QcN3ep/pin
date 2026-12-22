@@ -21,10 +21,10 @@
 
 namespace pin {
 
-class Application;
-
 class Host {
   public:
+    class Application;
+
     Host() = default;
     Host(const Host &) = delete;
     Host &operator=(const Host &) = delete;
@@ -77,7 +77,7 @@ class Host {
     bool built_ = false;
 };
 
-class Application {
+class Host::Application {
   public:
     Application(const Application &) = delete;
     Application &operator=(const Application &) = delete;
@@ -255,7 +255,7 @@ class Application {
     bool ran_ = false;
 };
 
-inline Application Host::build() {
+inline Host::Application Host::build() {
     throwIfBuilt();
     const std::size_t n = modules_.size();
 
