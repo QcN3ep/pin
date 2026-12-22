@@ -15,8 +15,10 @@ concurrency:
 
 jobs:
   build-test:
-    name: GCC 16 / ${{ matrix.name }}
-    runs-on: ubuntu-26.04
+    name: GCC 16.2 / ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    container:
+      image: gcc:16.2.0-trixie
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -33,14 +35,14 @@ jobs:
             options: -DPIN_SANITIZE=address,undefined
     env:
       CMAKE_GENERATOR: Ninja
-      CXX: g++-16
+      CXX: g++
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install GCC 16
+      - name: Install build tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++-16
+          apt-get update
+          apt-get install -y --no-install-recommends cmake ninja-build
 
       - name: Show toolchain
         run: |
