@@ -12,6 +12,11 @@ template <typename I, bool Early> class Reference {
     using Interface = I;
     static constexpr bool early = Early;
 
+    // Only the registered field gets unbound. A copy would go stale.
+    Reference() = default;
+    Reference(const Reference &) = delete;
+    Reference &operator=(const Reference &) = delete;
+
     [[nodiscard]] I *operator->() const {
         if (!ptr_) {
             throw Error("pin: dependency accessed outside its available phase");

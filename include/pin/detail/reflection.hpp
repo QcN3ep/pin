@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <meta>
 #include <string_view>
 #include <type_traits>
@@ -25,7 +27,7 @@ consteval auto providedInterfaces(meta::info module) {
             }
         }
     }
-    return std::define_static_array(result);
+    return result;
 }
 
 consteval auto dependencyFields(meta::info module) {
@@ -38,7 +40,7 @@ consteval auto dependencyFields(meta::info module) {
             result.push_back(field);
         }
     }
-    return std::define_static_array(result);
+    return result;
 }
 
 template <typename M, bool NoThrow> struct Callback {
@@ -82,12 +84,23 @@ consteval Callback<M, NoThrow> findCallback(std::string_view name) {
     return {nullptr, !foundName};
 }
 
+// Work around GCC PR c++/127002. std::define_static_array can conflate
+// members of same-named local classes in different functions. A separate
+// std::array per ModuleInfo specialization keeps their reflections distinct.
+template <typename M, auto Discover> consteval auto collectDeclarations() {
+    std::array<meta::info, Discover(^^M).size()> result{};
+    std::ranges::copy(Discover(^^M), result.begin());
+    return result;
+}
+
 template <typename M> struct ModuleInfo {
     static_assert(std::is_nothrow_destructible_v<M>,
                   "pin: module destruction must be noexcept");
 
-    static constexpr auto interfaces = providedInterfaces(^^M);
-    static constexpr auto dependencies = dependencyFields(^^M);
+    static constexpr auto interfaces =
+        collectDeclarations<M, providedInterfaces>();
+    static constexpr auto dependencies =
+        collectDeclarations<M, dependencyFields>();
 
     template <typename Visitor>
     static void forEachInterface(M &module, Visitor &&visit) {
