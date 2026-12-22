@@ -1,53 +1,62 @@
 # Pin
 
-[![CI](https://github.com/QcN3ep/pin/actions/workflows/ci.yml/badge.svg)](https://github.com/QcN3ep/pin/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://github.com/QcN3ep/pin/actions/workflows/ci.yml"><img src="https://github.com/QcN3ep/pin/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/C%2B%2B-26-00599C?logo=cplusplus&logoColor=white" alt="C++26">
+  <img src="https://img.shields.io/badge/header--only-library-6A737D" alt="Header-only library">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-555" alt="MIT + NO CLAUDE License (MITNC-1.0)"></a>
+</p>
 
-## A header-only, zero-dependency module management library
-
-Pin is a header-only, zero-dependency C++23 module management library. It provides a DI container and a module system for correctly and conveniently handling calls and coordination between different modules in large C++ projects, guaranteeing build safety while offering a high-performance, lock-free, allocation-free hot path.
+Pin is a simple header-only C++26 framework for module dependencies and lifecycles.
 
 ## Quick start
 
-Pure DI container:
+Pin requires CMake 3.30 or newer and a compiler that supports C++26 static reflection and expansion statements. So far, it can work with GCC 16.2 and libstdc++.
+
+Build the tests and examples:
+
+```sh
+cmake -S . -B build -DCMAKE_CXX_COMPILER=g++
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+Pin's public API consists of a few building blocks:
+
+* `pin::Application` owns modules. Register each module with `use<M>(args...)`, which constructs it immediately and returns a stable reference.
+* A module directly and publicly inherits from `pin::Provides<I...>` to provide one or more interfaces. Each interface can have one provider in an application.
+* Add `pin::Ref<I>` or `pin::PreRef<I>` as direct module fields to declare dependencies. `Ref` is available after all modules initialize until all `stop()` callbacks finish. `PreRef` is available during the consumer's initialization and cleanup, and makes its provider initialize first.
+* Optional `initialize()`, `start()`, `stop() noexcept`, and `deinitialize() noexcept` methods define module lifecycle work. `app.run(entry)` initializes and starts the modules, calls the no-argument entry that returns an `int`, then stops and deinitializes modules in reverse order.
+
+Here is a small application with one provided interface and one consumer:
 
 ```cpp
 #include <pin/pin.hpp>
 
-pin::Registry reg;
-reg.bind<ILogger, ConsoleLogger>(pin::Lifetime::Singleton);
-reg.bind<IFileSystem>(pin::Lifetime::Singleton).factory([](pin::Resolver &r) {
-    return std::make_shared<RealFileSystem>(r.get<ILogger>(), r.get<Config>());
-});
-reg.bind<ILogger>("file").instance<FileLogger>();
-reg.instance<Config>(loadConfig());
-
-pin::Provider provider(std::move(reg));
-
-ILogger &log = provider.ref<ILogger>();
-auto file = provider.get<ILogger>("file");
-```
-
-Modular assembly:
-
-```cpp
-struct RenderModule : pin::Module {
-    using Depends = pin::Deps<WindowModule, MemoryModule>;
-    static constexpr std::string_view moduleName = "Render";
-
-    void configure(pin::Registry &reg) const;
-    void start(pin::Resolver &r);
-    void stop() noexcept;
+struct IValue {
+    virtual ~IValue() = default;
+    virtual int get() const = 0;
 };
 
-pin::Host host;
-host.useThreads(4).add<MemoryModule>().add<WindowModule>().add<RenderModule>();
+class Value final : public pin::Provides<IValue> {
+public:
+    int get() const override { return 67676767; }
+};
 
-pin::Application app = host.build();
-app.run([](pin::Resolver &r) {
-    // Main loop; on return, stop in reverse topological order and destroy in reverse order.
-});
+struct Client {
+    pin::Ref<IValue> value;
+
+    int run() const { return value->get() == 67676767 ? 0 : 1; }
+};
+
+int main() {
+    pin::Application app;
+    auto& client = app.use<Client>();
+    app.use<Value>();
+    return app.run([&client] { return client.run(); });
+}
 ```
 
 ## License
 
-[MIT LICENSE](LICENSE)
+Pin is distributed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
