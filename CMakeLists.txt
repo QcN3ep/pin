@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.30)
 
 project(pin
     VERSION 0.1.0
-    DESCRIPTION "Header-only C++23 module coordination and dependency injection library"
+    DESCRIPTION "Header-only C++26 module lifecycle library"
     LANGUAGES CXX)
 
 add_library(pin INTERFACE)
@@ -42,10 +42,8 @@ if(PIN_BUILD_TESTS)
 
     add_executable(pin_tests
         tests/test_main.cpp
-        tests/test_di.cpp
-        tests/test_scope.cpp
-        tests/test_lifecycle.cpp
-        tests/test_threads.cpp)
+        tests/test_application.cpp
+        tests/test_dependencies.cpp)
     target_link_libraries(pin_tests PRIVATE pin doctest::doctest)
 
     enable_testing()

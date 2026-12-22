@@ -14,7 +14,6 @@ namespace pin::detail {
 
 namespace meta = std::meta;
 
-// Reflection is confined to declarations on the module itself.
 consteval auto providedInterfaces(meta::info module) {
     std::vector<meta::info> result;
     for (auto base :
@@ -55,12 +54,12 @@ template <typename M, bool NoThrow> struct Callback {
     }
 };
 
-// A missing hook is optional. A name with no matching overload is a mistake.
 template <typename M, bool NoThrow>
 consteval Callback<M, NoThrow> findCallback(std::string_view name) {
     using Method = typename Callback<M, NoThrow>::Method;
     using Plain = void();
     using Nothrow = void() noexcept;
+    // A signature mismatch must not silently disable a lifecycle hook.
     bool foundName = false;
     for (auto member :
          meta::members_of(^^M, meta::access_context::unchecked())) {

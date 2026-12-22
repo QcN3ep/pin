@@ -1,145 +1,107 @@
 #include <pin/pin.hpp>
 
-#include <atomic>
-#include <memory>
+#include <cstdio>
+#include <exception>
 #include <print>
+#include <string_view>
 
 namespace {
 
-struct Log {
-    std::vector<std::string> events_;
+struct ILogger {
+    virtual ~ILogger() = default;
+    virtual void info(std::string_view message) = 0;
 };
 
-struct GpuDevice {
-    std::atomic<int> drawCalls_ = 0;
+struct Size {
+    int width;
+    int height;
 };
 
-struct Window {
-    int width_ = 1280;
-    int height_ = 720;
+struct IWindow {
+    virtual ~IWindow() = default;
+    [[nodiscard]] virtual Size size() const = 0;
+    virtual void pollEvents() = 0;
+    [[nodiscard]] virtual bool shouldClose() const = 0;
 };
 
-struct Renderer {
-    GpuDevice *gpu_ = nullptr;
-    explicit Renderer(pin::Resolver &r) : gpu_(&r.ref<GpuDevice>()) {}
-    void draw() const {
-        gpu_->drawCalls_.fetch_add(1, std::memory_order_relaxed);
+struct IRenderer {
+    virtual ~IRenderer() = default;
+    virtual void onResize() = 0;
+    virtual void draw() = 0;
+};
+
+class Logger final : public pin::Provides<ILogger> {
+  public:
+    void info(std::string_view message) override {
+        std::println("[game] {}", message);
     }
 };
 
-struct FrameStats {
+class Window final : public pin::Provides<IWindow> {
+    pin::PreRef<ILogger> logger_;
+    pin::Ref<IRenderer> renderer_;
+    Size size_;
     int frame_ = 0;
+
+    void initialize() { logger_->info("window initialized"); }
+
+  public:
+    explicit Window(Size size) : size_(size) {}
+
+    [[nodiscard]] Size size() const override { return size_; }
+    [[nodiscard]] bool shouldClose() const override { return frame_ >= 3; }
+
+    void pollEvents() override {
+        // Simulate a window resize on the second frame.
+        if (++frame_ == 2) {
+            size_ = {1920, 1080};
+            renderer_->onResize();
+        }
+    }
 };
 
-struct MemoryModule : pin::Module {
-    static constexpr std::string_view moduleName = "Memory";
-    Log *l_;
-    explicit MemoryModule(Log &ref) : l_(&ref) {}
-    void start(pin::Resolver &) override {
-        l_->events_.emplace_back("start:Memory");
+class Renderer final : public pin::Provides<IRenderer> {
+    pin::PreRef<ILogger> logger_;
+    pin::Ref<const IWindow> window_;
+
+    void initialize() { logger_->info("renderer initialized"); }
+    void start() { onResize(); }
+
+  public:
+    void onResize() override {
+        auto [width, height] = window_->size();
+        std::println("set viewport to {}x{}", width, height);
     }
-    void stop() noexcept override { l_->events_.emplace_back("stop:Memory"); }
+
+    void draw() override { std::println("draw frame"); }
 };
 
-struct WindowModule : pin::Module {
-    using Depends = pin::Deps<MemoryModule>;
-    static constexpr std::string_view moduleName = "Window";
-    Log *l_;
-    explicit WindowModule(Log &ref) : l_(&ref) {}
-    void configure(pin::Registry &reg) const override {
-        l_->events_.emplace_back("configure:Window");
-        reg.bind<Window>(pin::Lifetime::Singleton);
-    }
-    void start(pin::Resolver &) override {
-        l_->events_.emplace_back("start:Window");
-    }
-    void stop() noexcept override { l_->events_.emplace_back("stop:Window"); }
-};
+class Game {
+    pin::Ref<IWindow> window_;
+    pin::Ref<IRenderer> renderer_;
 
-struct RenderModule : pin::Module {
-    using Depends = pin::Deps<WindowModule>;
-    static constexpr std::string_view moduleName = "Render";
-    Log *l_;
-    explicit RenderModule(Log &ref) : l_(&ref) {}
-    void configure(pin::Registry &reg) const override {
-        l_->events_.emplace_back("configure:Render");
-        reg.bind<GpuDevice>(pin::Lifetime::Singleton);
-        reg.bind<Renderer>(pin::Lifetime::Singleton);
+  public:
+    int run() {
+        while (!window_->shouldClose()) {
+            window_->pollEvents();
+            renderer_->draw();
+        }
+        return 0;
     }
-    void start(pin::Resolver &) override {
-        l_->events_.emplace_back("start:Render");
-    }
-    void stop() noexcept override { l_->events_.emplace_back("stop:Render"); }
-};
-
-struct GameModule : pin::Module {
-    using Depends = pin::Deps<RenderModule>;
-    static constexpr std::string_view moduleName = "Game";
-    Log *l_;
-    explicit GameModule(Log &ref) : l_(&ref) {}
-    void configure(pin::Registry &reg) const override {
-        l_->events_.emplace_back("configure:Game");
-        reg.bind<FrameStats>(pin::Lifetime::Scoped);
-    }
-    void start(pin::Resolver &) override {
-        l_->events_.emplace_back("start:Game");
-    }
-    void stop() noexcept override { l_->events_.emplace_back("stop:Game"); }
 };
 
 } // namespace
 
-int runEngine();
-
-int main() { // NOLINT(bugprone-exception-escape)
+int main() {
     try {
-        return runEngine();
-    } catch (const std::exception &e) {
-        std::println("fatal: {}", e.what());
-        return 1;
-    } catch (...) {
-        std::println("fatal: unknown error");
+        pin::Application app;
+        auto &game = app.use<Game>();
+        app.use<Renderer>();
+        app.use<Window>(Size{1280, 720});
+        app.use<Logger>();
+        return app.run([&game] { return game.run(); });
+    } catch (const std::exception &error) {
+        std::println(stderr, "{}", error.what());
         return 1;
     }
-}
-
-int runEngine() {
-    Log l;
-
-    pin::Host host;
-    host.useThreads(4);
-    host.add<GameModule>(l)
-        .add<RenderModule>(l)
-        .add<WindowModule>(l)
-        .add<MemoryModule>(l);
-
-    pin::Application app = host.build();
-
-    app.run([&](pin::Resolver &r) {
-        for (const std::string &e : l.events_) {
-            std::println("{}", e);
-        }
-        std::println("--- main loop ---");
-
-        const Window &w = r.ref<Window>();
-        std::println("window {}x{}", w.width_, w.height_);
-
-        for (int frame = 0; frame < 3; ++frame) {
-            pin::Scope frameScope = app.scope();
-            auto &stats = frameScope.ref<FrameStats>();
-            stats.frame_ = frame;
-            app.ref<Renderer>().draw();
-            std::println("frame {} done, stats scoped to this frame",
-                         stats.frame_);
-        }
-        std::println("draw calls: {}", r.ref<GpuDevice>().drawCalls_.load());
-    });
-
-    std::println("--- shutdown ---");
-    for (const std::string &e : l.events_) {
-        if (e.starts_with("stop:")) {
-            std::println("{}", e);
-        }
-    }
-    return 0;
 }

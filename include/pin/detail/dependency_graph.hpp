@@ -12,33 +12,35 @@
 #include <vector>
 
 #include "../errors.hpp"
-#include "../type_id.hpp"
 #include "reflection.hpp"
 
 namespace pin::detail {
 
+// Each type has one address across translation units. The ranges algorithms
+// use std::ranges::less to give unrelated pointers a strict total order.
+struct TypeTag {};
+template <typename T> inline constexpr TypeTag typeTag{};
+
 struct InterfaceEntry {
-    TypeId id_;
+    const TypeTag *id_;
     std::size_t owner_;
     void *address_;
 };
 
-// Resolve each field once, without publishing any pointers until the entire
-// graph has been validated. Only PreRef fields form edges in the graph.
+// Defer binding so validation failures leave every field unbound.
 class DependencyGraph {
   public:
     explicit DependencyGraph(std::size_t moduleCount) {
         nodes_.reserve(moduleCount);
     }
 
-    // Providers are sorted by interface ID and needed only during assembly.
     template <typename M>
     void add(M &module, std::span<const InterfaceEntry> providers) {
         constexpr auto name = std::meta::display_string_of(^^M);
         nodes_.push_back({name, early_.size(), 0});
         ModuleInfo<M>::forEachDependency(module, [&]<typename R>(R &field) {
             using I = typename R::Interface;
-            const auto id = typeId<std::remove_cv_t<I>>();
+            const auto *id = &typeTag<std::remove_cv_t<I>>;
             auto provider = std::ranges::lower_bound(providers, id, {},
                                                      &InterfaceEntry::id_);
             if (provider == providers.end() || provider->id_ != id) {
@@ -62,8 +64,6 @@ class DependencyGraph {
         });
     }
 
-    // Walk from consumers to providers. Finishing a node after its providers
-    // gives initialization order and the active path identifies exact cycles.
     [[nodiscard]] std::vector<std::size_t> initializationOrder() const {
         enum class State { Unseen, Active, Done };
         struct Frame {
@@ -71,6 +71,7 @@ class DependencyGraph {
             std::size_t next_;
         };
         std::vector<State> states(nodes_.size(), State::Unseen);
+        // Keep the active path so cycle reports exclude unrelated consumers.
         std::vector<Frame> path;
         std::vector<std::size_t> order;
         order.reserve(nodes_.size());

@@ -15,7 +15,6 @@
 #include "detail/dependency_graph.hpp"
 #include "detail/reflection.hpp"
 #include "errors.hpp"
-#include "type_id.hpp"
 
 namespace pin {
 
@@ -46,8 +45,8 @@ class Application {
             auto module = std::make_unique<M>(std::forward<Args>(args)...);
             M &instance = *module;
             Info::forEachInterface(instance, [&]<typename I>(I &iface) {
-                interfaces_.push_back(
-                    {typeId<I>(), modules_.size(), std::addressof(iface)});
+                interfaces_.push_back({&detail::typeTag<I>, modules_.size(),
+                                       std::addressof(iface)});
             });
             modules_.push_back(makeEntry(std::move(module)));
             state_ = State::Assembling;
@@ -80,7 +79,7 @@ class Application {
     using Providers = std::span<const InterfaceEntry>;
 
     struct ModuleEntry {
-        TypeId id_;
+        const detail::TypeTag *id_;
         std::string_view name_;
         std::unique_ptr<void, void (*)(void *) noexcept> object_;
         void (*collect_)(void *, detail::DependencyGraph &, Providers);
@@ -94,7 +93,7 @@ class Application {
     static ModuleEntry makeEntry(std::unique_ptr<M> module) noexcept {
         using Info = detail::ModuleInfo<M>;
         return {
-            typeId<M>(),
+            &detail::typeTag<M>,
             std::meta::display_string_of(^^M),
             {module.release(),
              [](void *ptr) noexcept {
@@ -112,8 +111,6 @@ class Application {
         };
     }
 
-    // The execution owns all modules, including when validation or startup
-    // throws. Only completed phases are unwound, in reverse dependency order.
     class Execution {
       public:
         Execution(std::vector<ModuleEntry> modules,
@@ -126,6 +123,7 @@ class Application {
             order_ = graph_.initializationOrder();
         }
 
+        // Start after construction so ~Execution runs if a hook throws.
         void start() {
             for (auto i : order_) {
                 auto &module = modules_[i];
@@ -171,14 +169,15 @@ class Application {
 
     template <typename M> void checkRegistration() const {
         constexpr auto name = std::meta::display_string_of(^^M);
-        if (std::ranges::contains(modules_, typeId<M>(), &ModuleEntry::id_)) {
+        if (std::ranges::contains(modules_, &detail::typeTag<M>,
+                                  &ModuleEntry::id_)) {
             throw ConfigError(
                 std::format("pin: module '{}' was added twice", name));
         }
         template for (constexpr auto iface :
                       detail::ModuleInfo<M>::interfaces) {
             using I = [:iface:];
-            auto it = std::ranges::find(interfaces_, typeId<I>(),
+            auto it = std::ranges::find(interfaces_, &detail::typeTag<I>,
                                         &InterfaceEntry::id_);
             if (it != interfaces_.end()) {
                 throw ConfigError(std::format(

@@ -9,11 +9,6 @@ class Error : public std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-class ResolveError : public Error {
-  public:
-    using Error::Error;
-};
-
 class ConfigError : public Error {
   public:
     using Error::Error;
