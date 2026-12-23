@@ -5,14 +5,52 @@ project(pin
     DESCRIPTION "Header-only C++26 module lifecycle library"
     LANGUAGES CXX)
 
+include(GNUInstallDirs)
+
 add_library(pin INTERFACE)
 add_library(pin::pin ALIAS pin)
 
-target_include_directories(pin INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(pin INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 target_compile_features(pin INTERFACE cxx_std_26)
 target_compile_options(pin INTERFACE
     $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-freflection>)
+
+option(PIN_INSTALL "Install Pin and generate a CMake package" ${PROJECT_IS_TOP_LEVEL})
+
+if(PIN_INSTALL)
+    include(CMakePackageConfigHelpers)
+
+    install(TARGETS pin
+        EXPORT pinTargets)
+    install(DIRECTORY include/
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(FILES LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/pin)
+
+    set(PIN_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/pin)
+
+    configure_package_config_file(
+        cmake/pinConfig.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/pinConfig.cmake
+        INSTALL_DESTINATION ${PIN_INSTALL_CMAKEDIR})
+    write_basic_package_version_file(
+        ${CMAKE_CURRENT_BINARY_DIR}/pinConfigVersion.cmake
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY SameMajorVersion
+        ARCH_INDEPENDENT)
+
+    install(EXPORT pinTargets
+        FILE pinTargets.cmake
+        NAMESPACE pin::
+        DESTINATION ${PIN_INSTALL_CMAKEDIR})
+    install(FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/pinConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/pinConfigVersion.cmake
+        DESTINATION ${PIN_INSTALL_CMAKEDIR})
+endif()
 
 if(PIN_SANITIZE)
     add_compile_options(-fsanitize=${PIN_SANITIZE} -fno-omit-frame-pointer -g)

@@ -21,6 +21,35 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
+Use Pin from another CMake project with `add_subdirectory`:
+
+```cmake
+add_subdirectory(path/to/pin)
+target_link_libraries(my_app PRIVATE pin::pin)
+```
+
+`FetchContent` works the same way:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(pin
+    GIT_REPOSITORY https://github.com/QcN3ep/pin.git
+    GIT_TAG main)
+FetchContent_MakeAvailable(pin)
+target_link_libraries(my_app PRIVATE pin::pin)
+```
+
+After installing Pin, use its package configuration instead:
+
+```cmake
+find_package(pin CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE pin::pin)
+```
+
+The install is enabled by default when Pin is the top-level project. Set
+`-DPIN_INSTALL=OFF` to disable it, or set `-DPIN_INSTALL=ON` when Pin is added
+as a subdirectory.
+
 Pin's public API consists of a few building blocks:
 
 * `pin::Application` owns modules. Register each module with `use<M>(args...)`, which constructs it immediately and returns a stable reference.

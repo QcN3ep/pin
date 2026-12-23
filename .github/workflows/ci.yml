@@ -74,6 +74,61 @@ jobs:
         if: matrix.name == 'Release'
         run: ./build/benchmarks/pin_bench --benchmark_min_time=0.01s
 
+  package:
+    name: Install and find_package
+    runs-on: ubuntu-24.04
+    container:
+      image: gcc:16.2.0-trixie
+    timeout-minutes: 10
+    env:
+      CXX: g++
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake ninja-build
+
+      - name: Configure Pin
+        run: >
+          cmake -S . -B build-package -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DPIN_INSTALL=ON
+          -DPIN_BUILD_TESTS=OFF
+          -DPIN_BUILD_EXAMPLES=OFF
+          -DPIN_BUILD_BENCHMARKS=OFF
+          -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/pin-install"
+
+      - name: Install Pin
+        run: |
+          cmake --build build-package
+          cmake --install build-package
+
+      - name: Configure downstream project
+        run: |
+          mkdir -p package-smoke
+          cat > package-smoke/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.30)
+          project(pin_package_smoke LANGUAGES CXX)
+
+          find_package(pin CONFIG REQUIRED)
+
+          add_executable(pin_package_smoke main.cpp)
+          target_link_libraries(pin_package_smoke PRIVATE pin::pin)
+          EOF
+          cat > package-smoke/main.cpp <<'EOF'
+          #include <pin/pin.hpp>
+
+          int main() { return 0; }
+          EOF
+          cmake -S package-smoke -B package-smoke-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/pin-install"
+
+      - name: Build downstream project
+        run: cmake --build package-smoke-build
+
   format:
     name: clang-format
     runs-on: ubuntu-24.04
